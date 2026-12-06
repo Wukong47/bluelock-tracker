@@ -6,7 +6,7 @@
    3. Periodic check via message from app (most reliable on Android)
 ══════════════════════════════════════════════════════════ */
 
-const CACHE_NAME  = 'egoist-engine-v6';
+const CACHE_NAME  = 'egoist-engine-v7';
 const NOTIF_CACHE = 'egoist-notif-v3';
 const PRECACHE    = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png'];
 

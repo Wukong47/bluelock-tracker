@@ -66,6 +66,54 @@ if ('serviceWorker' in navigator) {
 }
 </script>
 
+<style id="bootCss">
+/* Boot overlay lives in <head>/top of <body> so it paints BEFORE the app UI */
+#blBootOverlay{
+  position:fixed; inset:0; z-index:99999;
+  background:#010306;
+  display:flex; align-items:center; justify-content:center;
+  flex-direction:column; gap:18px;
+  font-family:var(--font-display);
+  overflow:hidden;
+  transition:opacity .6s ease, visibility .6s ease;
+}
+#blBootOverlay.boot-hide{ opacity:0; visibility:hidden; pointer-events:none; }
+#blBootOverlay::before{
+  content:''; position:absolute; inset:0;
+  background:
+    repeating-linear-gradient(0deg, rgba(243,230,214,0.05) 0px, transparent 1px, transparent 3px),
+    radial-gradient(ellipse at center, rgba(243,230,214,0.14), transparent 65%);
+  animation: blScan 3s linear infinite;
+}
+@keyframes blScan{ 0%{background-position:0 0, center;} 100%{background-position:0 40px, center;} }
+.bl-boot-logo{
+  font-size:52px; letter-spacing:10px; color:#e8f4ff;
+  text-shadow:0 0 12px #f3e6d6, 0 0 40px #f3e6d6, 0 0 80px rgba(243,230,214,0.6);
+  animation: blGlitchIn .9s ease both, blFlicker 2.4s ease-in-out infinite 1s;
+  position:relative; z-index:2;
+}
+.bl-boot-sub{
+  font-family:var(--font-mono); font-size:12px; letter-spacing:4px;
+  color:#00ffea; opacity:0; animation:blFadeUp .6s ease .5s forwards; position:relative; z-index:2;
+}
+.bl-boot-barwrap{
+  width:min(70vw,340px); height:4px; background:rgba(243,230,214,0.12);
+  border:1px solid rgba(243,230,214,0.3); border-radius:2px; overflow:hidden;
+  opacity:0; animation:blFadeUp .6s ease .8s forwards; position:relative; z-index:2;
+}
+.bl-boot-bar{ height:100%; width:0%; background:linear-gradient(90deg,#f3e6d6,#39ff14); box-shadow:0 0 10px #f3e6d6; animation:blBarFill 1.9s ease 1s forwards; }
+.bl-boot-pct{ font-family:var(--font-mono); font-size:10px; color:#6a9ab8; letter-spacing:2px; opacity:0; animation:blFadeUp .6s ease .8s forwards; position:relative; z-index:2; }
+@keyframes blGlitchIn{
+  0%{ transform:translateX(-6px) scaleX(1.1); opacity:0; filter:blur(4px); }
+  30%{ transform:translateX(4px); opacity:1; filter:blur(0); }
+  40%{ transform:translateX(-3px); }
+  50%{ transform:translateX(0); }
+  100%{ transform:translateX(0); }
+}
+@keyframes blFlicker{ 0%,100%{opacity:1;} 92%{opacity:1;} 93%{opacity:.4;} 94%{opacity:1;} 96%{opacity:.7;} 97%{opacity:1;} }
+@keyframes blFadeUp{ from{opacity:0; transform:translateY(8px);} to{opacity:1; transform:translateY(0);} }
+@keyframes blBarFill{ to{ width:100%; } }
+</style>
 <style>
 /* ══════════ BASE RESET ══════════ */
 *,*::before,*::after { box-sizing: border-box; margin: 0; padding: 0; }
@@ -3639,6 +3687,34 @@ body.metavision-active .skills-detail-bars {
 </style>
 </head>
 <body>
+<div id="blBootOverlay">
+  <div class="bl-boot-logo">MOMENTUM</div>
+  <div class="bl-boot-sub">HABIT TRACKER</div>
+  <div class="bl-boot-barwrap"><div class="bl-boot-bar"></div></div>
+  <div class="bl-boot-pct" id="blBootPct">Loading... 0%</div>
+</div>
+<script>
+(function(){
+  // Boot sequence: plays once per browser session. Runs immediately so the
+  // overlay covers the app while the rest of the page is still being parsed.
+  var boot=document.getElementById('blBootOverlay');
+  var pctEl=document.getElementById('blBootPct');
+  var done=false;
+  try{ done=sessionStorage.getItem('bl_booted')==='1'; }catch(e){}
+  if(done){ boot.remove(); return; }
+  var pct=0;
+  var t=setInterval(function(){
+    pct=Math.min(100,pct+Math.round(6+Math.random()*14));
+    if(pctEl) pctEl.textContent='Loading... '+pct+'%';
+    if(pct>=100) clearInterval(t);
+  },160);
+  setTimeout(function(){
+    boot.classList.add('boot-hide');
+    try{ sessionStorage.setItem('bl_booted','1'); }catch(e){}
+    setTimeout(function(){ boot.remove(); },700);
+  },2200);
+})();
+</script>
 
 <!-- ═══ BACKGROUND LAYERS ═══ -->
 <div id="blAuroraBg" aria-hidden="true"></div>
@@ -3962,11 +4038,8 @@ body.metavision-active .skills-detail-bars {
     <div class="settings-group">
       <div class="settings-group-label" data-i18n="settings_display">DISPLAY</div>
       <div class="setting-item scale-setting-item">
-        <label for="interfaceScale" data-i18n="settings_scale_label">Масштаб интерфейса</label>
-        <div class="scale-slider-row">
-          <input type="range" id="interfaceScale" min="0.7" max="1.0" step="0.05" value="1.0" />
-          <span id="scaleValue">100%</span>
-        </div>
+        <label data-i18n="settings_scale_label">Масштаб интерфейса</label>
+        <button class="asc-open-btn" id="openAppScales" type="button">Все приложения  ›</button>
       </div>
     </div>
 
@@ -6410,13 +6483,7 @@ function renderAll(){
   stampLiquidGlass(uiSettings.glass === 'on');
   // Content height may have changed (cards added/removed) — recompute scale compensation
   if(typeof applyInterfaceScale === 'function' && typeof interfaceScale !== 'undefined'){
-    requestAnimationFrame(() => {
-      const wrapper = document.getElementById('app-content-wrapper');
-      if(wrapper && interfaceScale !== 1){
-        const realHeight = wrapper.scrollHeight;
-        wrapper.style.marginBottom = `${realHeight * (interfaceScale - 1)}px`;
-      }
-    });
+    requestAnimationFrame(() => { if(typeof updateScaleCompensation === 'function') updateScaleCompensation(); });
   }
 }
 
@@ -7518,6 +7585,8 @@ function attachCalDayHandlers(){
   if(!grid) return;
 
   grid.querySelectorAll('.cal-day[data-date]').forEach(el => {
+    if(el._calBound) return;      // already has handlers → don't stack a 2nd set
+    el._calBound = true;
     const dateStr = el.dataset.date;
     let lpTimer   = null;
     let wasLongPress = false;
@@ -7608,6 +7677,8 @@ function openEditModal(id){
   hideToggle?.addEventListener('click', ()=>hideToggle.classList.toggle('on'), {once:true});
 
   calWeekAnchor = new Date();
+  calViewYear   = calWeekAnchor.getFullYear();
+  calViewMonth  = calWeekAnchor.getMonth();
   calViewMode = 'weekly';
   document.getElementById('calModeWeekly')?.classList.add('active');
   document.getElementById('calModeMonthly')?.classList.remove('active');
@@ -8322,6 +8393,7 @@ function renderMiniCalendar(){
   if(!task) return;
   const dm=getDayMap(task);
   const todaySt=todayStr();
+  if(!calViewYear){ const n=new Date(); calViewYear=n.getFullYear(); calViewMonth=n.getMonth(); }
 
   if(calViewMode === 'weekly'){
     renderWeeklyCalendar(task, dm, todaySt);
@@ -8331,6 +8403,17 @@ function renderMiniCalendar(){
 }
 
 function calSetMode(mode){
+  if(mode==='monthly' && calViewMode!=='monthly'){
+    const ref = calWeekAnchor || new Date();
+    const now = new Date();
+    const r   = localDateStr(ref) > localDateStr(now) ? now : ref;
+    calViewYear = r.getFullYear(); calViewMonth = r.getMonth();
+  } else if(mode==='weekly' && calViewMode!=='weekly'){
+    const now = new Date();
+    calWeekAnchor = (calViewYear===now.getFullYear() && calViewMonth===now.getMonth())
+      ? new Date()
+      : new Date(calViewYear, calViewMonth+1, 0); // last day of viewed month
+  }
   calViewMode = mode;
   document.getElementById('calModeWeekly').classList.toggle('active', mode==='weekly');
   document.getElementById('calModeMonthly').classList.toggle('active', mode==='monthly');
@@ -8538,6 +8621,13 @@ skillsOverlay.addEventListener('click', e=>{ if(e.target===skillsOverlay) closeS
       if(typeof renderHub === 'function') renderHub();
     } else {
       mainGrid?.classList.remove('hidden');
+    }
+
+    // Each tab starts at the top; recompute scale compensation for the new layout
+    window.scrollTo(0, 0);
+    if(typeof updateScaleCompensation === 'function'){
+      requestAnimationFrame(updateScaleCompensation);
+      setTimeout(updateScaleCompensation, 320);
     }
   }
 
@@ -10057,6 +10147,23 @@ function saveInterfaceScale(){
   try { localStorage.setItem('blInterfaceScale', String(interfaceScale)); } catch(e){}
 }
 
+// Layout-height compensation for transform:scale. Must be recomputed whenever
+// the wrapper's content height changes (tab switch, cards added/removed),
+// otherwise a stale negative margin-bottom pulls the NEXT sibling (the Hub
+// screen, which lives outside the wrapper) up under the header.
+function updateScaleCompensation(){
+  const wrapper = document.getElementById('app-content-wrapper');
+  if(!wrapper) return;
+  const realHeight = wrapper.scrollHeight; // natural (pre-scale) height
+  wrapper.style.marginBottom = interfaceScale === 1 ? '0px' : `${realHeight * (interfaceScale - 1)}px`;
+}
+(function(){
+  const w = document.getElementById('app-content-wrapper');
+  if(w && typeof ResizeObserver !== 'undefined'){
+    new ResizeObserver(()=>requestAnimationFrame(updateScaleCompensation)).observe(w);
+  }
+})();
+
 function applyInterfaceScale(value){
   interfaceScale = value;
 
@@ -10084,10 +10191,7 @@ function applyInterfaceScale(value){
     // the space the element occupies in the page flow. Without this fix,
     // a large empty gap appears below the content at scale < 1.
     // Run after the width change has been applied so scrollHeight is correct.
-    requestAnimationFrame(() => {
-      const realHeight = wrapper.scrollHeight; // natural (pre-scale) height
-      wrapper.style.marginBottom = `${realHeight * (value - 1)}px`;
-    });
+    requestAnimationFrame(updateScaleCompensation);
   }
   const slider = document.getElementById('interfaceScale');
   const label  = document.getElementById('scaleValue');
@@ -10225,51 +10329,6 @@ document.getElementById('bgClearBtn')?.addEventListener('click', clearCustomBg);
      data passed in from toggleToday().
 ════════════════════════════════════════════════════════════════ -->
 <style>
-#blBootOverlay{
-  position:fixed; inset:0; z-index:99999;
-  background:#010306;
-  display:flex; align-items:center; justify-content:center;
-  flex-direction:column; gap:18px;
-  font-family:var(--font-display);
-  overflow:hidden;
-  transition:opacity .6s ease, visibility .6s ease;
-}
-#blBootOverlay.boot-hide{ opacity:0; visibility:hidden; pointer-events:none; }
-#blBootOverlay::before{
-  content:''; position:absolute; inset:0;
-  background:
-    repeating-linear-gradient(0deg, rgba(243,230,214,0.05) 0px, transparent 1px, transparent 3px),
-    radial-gradient(ellipse at center, rgba(243,230,214,0.14), transparent 65%);
-  animation: blScan 3s linear infinite;
-}
-@keyframes blScan{ 0%{background-position:0 0, center;} 100%{background-position:0 40px, center;} }
-.bl-boot-logo{
-  font-size:52px; letter-spacing:10px; color:#e8f4ff;
-  text-shadow:0 0 12px #f3e6d6, 0 0 40px #f3e6d6, 0 0 80px rgba(243,230,214,0.6);
-  animation: blGlitchIn .9s ease both, blFlicker 2.4s ease-in-out infinite 1s;
-  position:relative; z-index:2;
-}
-.bl-boot-sub{
-  font-family:var(--font-mono); font-size:12px; letter-spacing:4px;
-  color:#00ffea; opacity:0; animation:blFadeUp .6s ease .5s forwards; position:relative; z-index:2;
-}
-.bl-boot-barwrap{
-  width:min(70vw,340px); height:4px; background:rgba(243,230,214,0.12);
-  border:1px solid rgba(243,230,214,0.3); border-radius:2px; overflow:hidden;
-  opacity:0; animation:blFadeUp .6s ease .8s forwards; position:relative; z-index:2;
-}
-.bl-boot-bar{ height:100%; width:0%; background:linear-gradient(90deg,#f3e6d6,#39ff14); box-shadow:0 0 10px #f3e6d6; animation:blBarFill 1.9s ease 1s forwards; }
-.bl-boot-pct{ font-family:var(--font-mono); font-size:10px; color:#6a9ab8; letter-spacing:2px; opacity:0; animation:blFadeUp .6s ease .8s forwards; position:relative; z-index:2; }
-@keyframes blGlitchIn{
-  0%{ transform:translateX(-6px) scaleX(1.1); opacity:0; filter:blur(4px); }
-  30%{ transform:translateX(4px); opacity:1; filter:blur(0); }
-  40%{ transform:translateX(-3px); }
-  50%{ transform:translateX(0); }
-  100%{ transform:translateX(0); }
-}
-@keyframes blFlicker{ 0%,100%{opacity:1;} 92%{opacity:1;} 93%{opacity:.4;} 94%{opacity:1;} 96%{opacity:.7;} 97%{opacity:1;} }
-@keyframes blFadeUp{ from{opacity:0; transform:translateY(8px);} to{opacity:1; transform:translateY(0);} }
-@keyframes blBarFill{ to{ width:100%; } }
 
 #blFxCanvas{ position:fixed; inset:0; z-index:9500; pointer-events:none; }
 
@@ -10299,37 +10358,10 @@ body.bl-shake{ animation: blShake .32s ease; }
 }
 </style>
 
-<div id="blBootOverlay">
-  <div class="bl-boot-logo">MOMENTUM</div>
-  <div class="bl-boot-sub">HABIT TRACKER</div>
-  <div class="bl-boot-barwrap"><div class="bl-boot-bar"></div></div>
-  <div class="bl-boot-pct" id="blBootPct">Loading... 0%</div>
-</div>
 <canvas id="blFxCanvas"></canvas>
 
 <script>
 (function(){
-  // ── Boot sequence: plays once per browser session ──
-  const boot = document.getElementById('blBootOverlay');
-  const pctEl = document.getElementById('blBootPct');
-  let alreadyBooted = false;
-  try { alreadyBooted = sessionStorage.getItem('bl_booted') === '1'; } catch(e){}
-  if(alreadyBooted && boot){
-    boot.remove();
-  } else if(boot){
-    let pct = 0;
-    const pctTimer = setInterval(()=>{
-      pct = Math.min(100, pct + Math.round(6 + Math.random()*14));
-      if(pctEl) pctEl.textContent = `Loading... ${pct}%`;
-      if(pct >= 100) clearInterval(pctTimer);
-    }, 160);
-    setTimeout(()=>{
-      boot.classList.add('boot-hide');
-      try{ sessionStorage.setItem('bl_booted','1'); }catch(e){}
-      setTimeout(()=>boot.remove(), 700);
-    }, 2200);
-  }
-
   // ── Particle / Ego Surge FX canvas ──
   const canvas = document.getElementById('blFxCanvas');
   const ctx = canvas.getContext('2d');
@@ -11160,6 +11192,7 @@ body.bl-shake{ animation: blShake .32s ease; }
   // HUB GRID — launcher for all 10 modules
   // ──────────────────────────────────────────────────────────
   const HUB_MODULES = [
+    { icon:'😴', key:'sleep',     titleEn:'Sleep Tracker',     titleRu:'Трекер сна',        descEn:'Sleep, calories, body',              descRu:'Сон, калории, тело',                open: () => { if(typeof window.openSleepTracker==='function') window.openSleepTracker(); } },
     { icon:'🎯', key:'quests',    titleEn:'Daily Quests',      titleRu:'Ежедневные квесты', descEn:'3 fresh goals every day',        descRu:'3 новые цели каждый день',        open: () => renderQuestsPanel() },
     { icon:'🏆', key:'trophy',    titleEn:'Achievements',      titleRu:'Достижения',        descEn:'15 achievements, 4 tiers',       descRu:'15 ачивок, 4 уровня',              open: () => renderTrophyPanel() },
     { icon:'📚', key:'templates', titleEn:'Habit Library',     titleRu:'Библиотека привычек',descEn:'18 ready-made habits',           descRu:'18 готовых привычек',              open: () => renderTemplatesPanel() },
@@ -12210,5 +12243,707 @@ body:not(.lg-no-blur):not(#bl-g) .float-dock, body:not(.lg-no-blur):not(#bl-g) .
 }
 body:not(#bl-g) .ios-toggle.on{ background: #4ade80 !important; }
 </style>
+
+<!-- ════════════ SLEEP / BODY MINI-APP (opened from Hub) ════════════ -->
+<style>
+#slpScreen{
+  position:fixed; inset:0; z-index:3000; overflow-y:auto; -webkit-overflow-scrolling:touch;
+  background:
+    radial-gradient(ellipse 65% 26% at 88% 24%, rgba(64,88,235,.62), transparent 72%),
+    radial-gradient(ellipse 60% 24% at 6% 47%, rgba(122,82,238,.60), transparent 72%),
+    radial-gradient(ellipse 75% 28% at 78% 72%, rgba(88,70,214,.50), transparent 72%),
+    radial-gradient(ellipse 70% 24% at 25% 97%, rgba(48,82,214,.45), transparent 72%),
+    linear-gradient(180deg,#07070f,#04040a);
+  font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Inter","Roboto",system-ui,sans-serif;
+  opacity:0; visibility:hidden; transform:translateY(14px);
+  transition:opacity .28s ease, transform .28s ease, visibility .28s;
+  color:var(--text-primary,#eceaff);
+}
+#slpScreen.open{ opacity:1; visibility:visible; transform:none; }
+.slp-wrap{ max-width:560px; margin:0 auto; padding:calc(env(safe-area-inset-top,0px) + 16px) 16px calc(env(safe-area-inset-bottom,0px) + 130px); }
+.slp-head{ display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:18px; }
+.slp-ttl{ flex:1; text-align:center; margin-right:44px; font-size:20px; font-weight:600; letter-spacing:.5px; }
+.slp-back{
+  flex:0 0 auto; width:44px; height:44px; border-radius:50%; border:1px solid rgba(255,255,255,.16);
+  background:rgba(255,255,255,.08); backdrop-filter:blur(14px); -webkit-backdrop-filter:blur(14px);
+  color:#eceaff; display:flex; align-items:center; justify-content:center; cursor:pointer; padding:0;
+}
+.slp-back:active{ transform:scale(.92); }
+.slp-seg{ display:flex; padding:4px; gap:2px; border-radius:20px; border:1px solid rgba(255,255,255,.14); background:rgba(255,255,255,.06); backdrop-filter:blur(14px); -webkit-backdrop-filter:blur(14px); }
+.slp-seg button{
+  border:none; background:transparent; color:rgba(225,228,255,.55); cursor:pointer;
+  font-family:var(--font-body,inherit); font-size:11px; font-weight:700; letter-spacing:1.5px;
+  padding:10px 18px; border-radius:16px; transition:all .2s;
+}
+.slp-seg button.on{ background:rgba(255,255,255,.14); color:#fff; box-shadow:inset 0 0 0 1px rgba(255,255,255,.18); }
+.slp-card{
+  border-radius:36px; padding:20px 14px 18px; margin-bottom:18px;
+  background:linear-gradient(160deg,rgba(70,72,120,.34),rgba(14,15,32,.58));
+  border:1px solid rgba(255,255,255,.13); backdrop-filter:blur(28px); -webkit-backdrop-filter:blur(28px);
+  box-shadow:0 14px 40px rgba(0,0,0,.4), inset 0 1px 0 rgba(255,255,255,.08);
+}
+.slp-card-top{ display:flex; align-items:flex-start; gap:12px; padding-bottom:14px; border-bottom:1px solid rgba(255,255,255,.10); }
+.slp-heart{ flex:0 0 auto; color:#fff; margin-top:2px; }
+.slp-dots{ flex:0 0 30px; width:30px; height:30px; margin-top:0; background:none; border:none; padding:0; color:#fff; cursor:pointer; display:flex; align-items:center; justify-content:center; }
+.slp-titles{ flex:1; text-align:center; min-width:0; }
+.slp-title{ font-size:15px; font-weight:600; line-height:1.25; background:none; border:none; color:inherit; padding:0; font-family:inherit; }
+.slp-sub{ font-size:12px; color:rgba(225,228,255,.6); margin-top:4px; }
+.slp-prog{ font-size:10.5px; color:rgba(225,228,255,.5); margin-top:3px; }
+.slp-days{ display:grid; grid-template-columns:repeat(7,1fr); gap:2px; padding:16px 0 14px; }
+.slp-day{
+  display:flex; flex-direction:column; align-items:center; gap:7px; padding:9px 0 8px; border-radius:20px;
+  border:1px solid transparent; background:transparent; color:inherit; cursor:pointer; font-family:inherit; min-width:0;
+}
+.slp-day.fut{ opacity:.3; pointer-events:none; }
+.slp-dow{ font-size:12px; color:rgba(225,228,255,.72); padding:3px 9px; border:1px solid transparent; border-radius:999px; }
+.slp-day.sel .slp-dow{ color:#fff; background:rgba(255,255,255,.12); border-color:rgba(255,255,255,.32); }
+.slp-ring{ position:relative; width:48px; height:48px; display:block; }
+.slp-ring svg.rg{ width:48px; height:48px; display:block; }
+.slp-ring .dc{ fill:rgba(205,208,240,.24); }
+.slp-ring.empty .dc{ fill:rgba(205,208,240,.12); }
+.slp-ring .dc.sel{ fill:#fff; }
+.slp-ring .dr{ fill:none; stroke:#fff; stroke-width:2.2; }
+.slp-ring .dt{ fill:none; stroke:rgba(255,255,255,.22); stroke-width:2.4; }
+.slp-ring .dp{ fill:none; stroke:#fff; stroke-width:2.6; stroke-linecap:round; }
+.slp-ring svg.mn{ position:absolute; left:14px; top:14px; width:20px; height:20px; color:#fff; }
+.slp-ring.empty svg.mn{ color:rgba(255,255,255,.4); }
+.slp-ring.sel svg.mn{ color:#4a49a8; }
+svg.mn.fl{ color:#f26a2e !important; }
+.slp-ring.empty svg.mn.fl{ opacity:.5; }
+.slp-dur{ font-size:10.5px; color:rgba(225,228,255,.6); white-space:nowrap; }
+.slp-day.sel .slp-dur{ color:#fff; font-weight:700; }
+.slp-stats{
+  display:flex; align-items:center; gap:12px; padding:14px 18px; border-radius:42px;
+  background:linear-gradient(135deg,rgba(150,140,235,.26),rgba(120,110,210,.12)); border:1px solid rgba(255,255,255,.2);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.12);
+}
+.slp-stat{ flex:1; min-width:0; }
+.slp-stat + .slp-stat{ border-left:1px solid rgba(255,255,255,.14); padding-left:14px; }
+.slp-big{ font-size:22px; font-weight:600; white-space:nowrap; }
+.slp-big small{ font-size:13px; font-weight:500; margin:0 5px 0 1px; color:rgba(225,228,255,.8); }
+.slp-lbl{ font-size:11px; color:rgba(225,228,255,.55); margin-top:2px; }
+.slp-bigring{ position:relative; width:72px; height:72px; flex:0 0 auto; }
+.slp-bigring svg.rg{ width:72px; height:72px; display:block; }
+.slp-bigring svg.bi{ position:absolute; left:50%; top:50%; width:34px; height:34px; transform:translate(-50%,-50%); }
+.slp-wk-row{ display:grid; grid-template-columns:96px 1fr auto; gap:10px; align-items:center; padding:11px 0; border-bottom:1px solid rgba(255,255,255,.08); }
+.slp-wk-row:last-child{ border-bottom:none; }
+.slp-wk-range{ font-size:12px; color:rgba(225,228,255,.8); }
+.slp-wk-range small{ display:block; font-size:10px; color:rgba(225,228,255,.45); margin-top:2px; }
+.slp-wk-bar{ height:8px; border-radius:6px; background:rgba(255,255,255,.09); overflow:hidden; }
+.slp-wk-bar i{ display:block; height:100%; border-radius:6px; background:#eceaff; }
+.slp-wk-bar i.met{ background:#b9b6ff; }
+.slp-wk-avg{ font-size:13px; font-weight:600; white-space:nowrap; text-align:right; }
+.slp-hint{ text-align:center; font-size:11px; color:rgba(225,228,255,.4); margin:4px 0 12px; }
+.slp-note{ font-size:13px; line-height:1.5; color:rgba(225,228,255,.8); padding-top:12px; }
+.slp-note b{ color:#fff; }
+.slp-chart{ width:100%; height:auto; display:block; margin-top:12px; }
+.slp-pad{ padding-top:14px; }
+.slp-ch-row{ display:grid; grid-template-columns:30px 1fr auto; gap:12px; align-items:center; padding:12px 0; border-bottom:1px solid rgba(255,255,255,.08); }
+.slp-ch-row:last-child{ border-bottom:none; }
+.slp-ch-ico{ font-size:22px; text-align:center; }
+.slp-ch-t{ font-size:13px; font-weight:600; margin-bottom:7px; }
+.slp-ch-v{ font-size:12px; font-weight:700; color:rgba(225,228,255,.8); white-space:nowrap; }
+.slp-ch-row.done .slp-ch-v{ color:#b9b6ff; }
+.slp-set-row{ width:100%; display:flex; align-items:center; justify-content:space-between; gap:10px; padding:15px 4px; background:none; border:none; border-bottom:1px solid rgba(255,255,255,.08); color:inherit; font-family:inherit; font-size:14px; cursor:pointer; text-align:left; }
+.slp-set-row:last-child{ border-bottom:none; }
+.slp-set-row span{ color:rgba(225,228,255,.6); font-size:13px; }
+.slp-set-row.danger{ color:#ff6b6b; }
+
+#slpDock{
+  position:fixed; left:50%; bottom:calc(env(safe-area-inset-bottom,0px) + 14px); transform:translateX(-50%) translateY(20px) scale(var(--slp-s,1)); transform-origin:50% 100%;
+  width:calc(min(92vw,430px) / var(--slp-s,1)); z-index:3050; display:flex; gap:2px; padding:8px; border-radius:40px;
+  background:linear-gradient(160deg,rgba(60,62,110,.45),rgba(14,15,34,.62)); backdrop-filter:blur(26px); -webkit-backdrop-filter:blur(26px);
+  border:1px solid rgba(255,255,255,.15); box-shadow:0 12px 34px rgba(0,0,0,.55), inset 0 1px 0 rgba(255,255,255,.08);
+  opacity:0; visibility:hidden; transition:opacity .28s ease, transform .28s ease, visibility .28s;
+}
+#slpDock.open{ opacity:1; visibility:visible; transform:translateX(-50%) scale(var(--slp-s,1)); }
+#slpDock button{
+  flex:1; min-width:0; display:flex; flex-direction:column; align-items:center; gap:4px; padding:9px 2px 8px;
+  border:none; border-radius:32px; background:transparent; color:rgba(225,228,255,.5); cursor:pointer; font-family:inherit;
+  font-size:10px; font-weight:500; transition:all .2s;
+}
+#slpDock button.on{ background:rgba(255,255,255,.08); color:#fff; }
+#slpDock button.on svg{ filter:drop-shadow(0 0 6px rgba(190,190,255,.7)); }
+#slpDock button svg{ width:23px; height:23px; }
+
+#slpSheetBg{ position:fixed; inset:0; z-index:3100; background:rgba(0,0,0,.6); display:flex; align-items:flex-end; justify-content:center; opacity:0; visibility:hidden; transition:opacity .22s, visibility .22s; }
+#slpSheetBg.open{ opacity:1; visibility:visible; }
+.slp-sheet{
+  width:100%; max-width:560px; padding:20px 18px calc(env(safe-area-inset-bottom,0px) + 22px);
+  border-radius:38px 38px 0 0; background:linear-gradient(170deg,#1f1f42,#0b0b1c);
+  border:1px solid rgba(255,255,255,.14); transform:translateY(30px); transition:transform .25s ease;
+}
+#slpSheetBg.open .slp-sheet{ transform:none; }
+.slp-sheet h3{ margin:0 0 4px; font-size:16px; font-weight:600; text-align:center; color:#eceaff; }
+.slp-sheet p{ margin:0 0 16px; font-size:12px; text-align:center; color:rgba(225,228,255,.55); }
+.slp-inputs{ display:flex; gap:12px; justify-content:center; align-items:flex-end; margin-bottom:18px; }
+.slp-inputs label{ display:flex; flex-direction:column; gap:6px; align-items:center; font-size:11px; color:rgba(225,228,255,.6); }
+.slp-inputs input{
+  width:100px; height:54px; text-align:center; font-size:24px; font-weight:600; color:#fff;
+  background:rgba(255,255,255,.08); border:1px solid rgba(255,255,255,.18); border-radius:22px; outline:none; font-family:inherit;
+}
+.slp-inputs input:focus{ border-color:#eceaff; }
+.slp-btns{ display:flex; gap:10px; }
+.slp-btns button{ flex:1; height:52px; border-radius:26px; border:1px solid rgba(255,255,255,.16); background:rgba(255,255,255,.07); color:#eceaff; font-size:14px; font-weight:600; cursor:pointer; font-family:inherit; }
+.slp-btns button.pri{ background:#eceaff; color:#0b0b1c; border-color:#eceaff; }
+</style>
+
+<div id="slpScreen" aria-hidden="true"><div class="slp-wrap" id="slpWrap"></div></div>
+<div id="slpDock"></div>
+<div id="slpSheetBg"><div class="slp-sheet" id="slpSheet"></div></div>
+
+<script>
+(function(){
+  const RU = () => uiSettings.lang === 'ru';
+  const T  = (ru,en) => RU() ? ru : en;
+  const DOW_RU = ['Вс','Пн','Вт','Ср','Чт','Пт','Сб'];
+  const DOW_EN = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+  const MON_RU = ['янв','фев','мар','апр','мая','июн','июл','авг','сен','окт','ноя','дек'];
+  const MON_EN = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+
+  const ICON = {
+    moon : '<svg class="mn" viewBox="0 0 24 24" fill="currentColor"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>',
+    flame: '<svg class="mn fl" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2c.8 3.2 4.5 5.2 4.5 9.5a4.5 4.5 0 1 1-9 0c0-1.7.7-3 1.7-4 .1 1.3.7 2 1.5 2.3C10.3 7.6 11 5 12 2z"/></svg>',
+    scale: '<svg class="mn" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="4"/><path d="M8 10a4 4 0 0 1 8 0M12 10l1.5-2"/></svg>'
+  };
+  const HEART = '<svg class="slp-heart" width="30" height="30" viewBox="0 0 24 24" fill="currentColor"><path d="M12 21s-7.5-4.6-9.6-9.2C.9 8.4 2.7 5 6 5c2 0 3.2 1.1 4 2.3h4C14.8 6.1 16 5 18 5c3.3 0 5.1 3.4 3.6 6.8C19.5 16.4 12 21 12 21z"/><path d="M4 12h4l1.5-2.5 2.5 5 2-3.5H20" fill="none" stroke="#0a0a18" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  const DOCK_ICONS = {
+    today:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 19h18M6.5 19a5.5 5.5 0 0 1 11 0M12 6v3M4.9 9.9l1.8 1.8M19.1 9.9l-1.8 1.8"/></svg>',
+    body :'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="4"/><path d="M8 10a4 4 0 0 1 8 0M12 10l1.5-2"/></svg>',
+    challenge:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4zM17 5h3v2a3 3 0 0 1-3 3M7 5H4v2a3 3 0 0 0 3 3"/></svg>',
+    insights:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 20V11M12 20V4M19 20v-6"/></svg>',
+    settings:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>'
+  };
+
+  const screen = document.getElementById('slpScreen');
+  const wrap   = document.getElementById('slpWrap');
+  const dock   = document.getElementById('slpDock');
+  const sheetBg= document.getElementById('slpSheetBg');
+  const sheet  = document.getElementById('slpSheet');
+  let tab = 'today', view = 'day', sel = null;
+
+  // ── data ──────────────────────────────────────────────────
+  const data = k => (state[k] = state[k] || {});
+  const NUM  = new Intl.NumberFormat('ru-RU');
+  const num  = n => (RU() ? NUM.format(Math.round(n)).replace(/\u00a0|\u202f/g,' ') : Math.round(n).toLocaleString('en-US'));
+  const kg   = v => (Math.round(v*10)/10).toString().replace('.', RU()?',':'.');
+
+  const METRICS = {
+    sleep: {
+      key:'sleep', goalKey:'sleepGoal', def:420, ico:ICON.moon,
+      fmt: m => { if(!m) return '—'; m=Math.round(m); const h=Math.floor(m/60), mm=m%60; return T(`${h}ч ${mm}м`,`${h}h ${mm}m`); },
+      big: m => { m=Math.round(m); const h=Math.floor(m/60), mm=m%60; return T(`${h}<small>ч</small>${mm}<small>м</small>`,`${h}<small>h</small>${mm}<small>m</small>`); },
+      title: g => { const h=Math.round(g/6)/10; return T(`Спать не менее ${String(h).replace('.',',')} ч в сутки`,`Sleep at least ${h} hours a day`); },
+      totLbl: () => T('Всего сна','Total sleep time'),
+      avgLbl: () => T('В среднем за день','Avg daily sleep')
+    },
+    kcal: {
+      key:'kcal', goalKey:'kcalGoal', def:600, ico:ICON.flame,
+      fmt: v => v ? num(v) : '—',
+      big: v => `${num(v)}<small>${T('ккал','kcal')}</small>`,
+      title: g => T(`Сжигать не менее ${num(g)} ккал в день`,`Burn at least ${num(g)} kcal today`),
+      totLbl: () => T('Всего калорий','Total calories'),
+      avgLbl: () => T('В среднем за день','Avg daily calories')
+    }
+  };
+  const goal = M => state[M.goalKey] || M.def;
+
+  // ── date helpers ──────────────────────────────────────────
+  function dateOf(ds){ const [y,m,d]=ds.split('-').map(Number); return new Date(y,m-1,d); }
+  function lastN(n){
+    const out=[], t=new Date();
+    for(let i=n-1;i>=0;i--){ const d=new Date(t.getFullYear(),t.getMonth(),t.getDate()-i); out.push({d, ds:localDateStr(d)}); }
+    return out;
+  }
+  const dowName = d => (RU()?DOW_RU:DOW_EN)[d.getDay()];
+  const monName = d => (RU()?MON_RU:MON_EN)[d.getMonth()];
+
+  function ringSvg(p, met, r, c){
+    const C = 2*Math.PI*r;
+    return `<svg class="rg" viewBox="0 0 ${c*2} ${c*2}"><circle class="tr" cx="${c}" cy="${c}" r="${r}"/>`+
+      `<circle class="pr${met?' met':''}" cx="${c}" cy="${c}" r="${r}" stroke-dasharray="${C.toFixed(2)}" stroke-dashoffset="${(C*(1-Math.max(0,Math.min(1,p)))).toFixed(2)}" transform="rotate(-90 ${c} ${c})"/></svg>`;
+  }
+
+  // Day disc: translucent circle; under-goal day gets a ring; the selected day is a white disc with a progress ring
+  function disc(v, g, sel){
+    const under = v>0 && g>0 && v<g, R=20, C=2*Math.PI*R;
+    const p = g>0 ? Math.min(1, v/g) : (v>0 ? 1 : 0);
+    let o = `<svg class="rg" viewBox="0 0 48 48"><circle class="dc${sel?' sel':''}" cx="24" cy="24" r="${sel?15:16}"/>`;
+    if(sel){
+      o += `<circle class="dt" cx="24" cy="24" r="${R}"/>`;
+      if(p>0) o += `<circle class="dp" cx="24" cy="24" r="${R}" stroke-dasharray="${C.toFixed(2)}" stroke-dashoffset="${(C*(1-p)).toFixed(2)}" transform="rotate(-90 24 24)"/>`;
+    } else if(under){
+      o += `<circle class="dr" cx="24" cy="24" r="${R}"/>`;
+    }
+    return o + '</svg>';
+  }
+  // Big ring split into 7 segments (one per day, oldest → today, clockwise from the top)
+  function segRing(flags){
+    const c=36, r=31, n=7, step=2*Math.PI/n, gap=0.20;
+    let o = `<svg class="rg" viewBox="0 0 72 72"><circle cx="36" cy="36" r="27" fill="rgba(30,32,70,.55)"/>`;
+    for(let i=0;i<n;i++){
+      const a0 = -Math.PI/2 + i*step + gap/2, a1 = -Math.PI/2 + (i+1)*step - gap/2;
+      const d = `M${(c+r*Math.cos(a0)).toFixed(2)} ${(c+r*Math.sin(a0)).toFixed(2)} A${r} ${r} 0 0 1 ${(c+r*Math.cos(a1)).toFixed(2)} ${(c+r*Math.sin(a1)).toFixed(2)}`;
+      o += `<path d="${d}" fill="none" stroke="${flags[i]?'#fff':'rgba(255,255,255,.28)'}" stroke-width="3.6" stroke-linecap="round"/>`;
+    }
+    return o + '</svg>';
+  }
+  const STAR = (x,y,k,col) => `<path transform="translate(${x} ${y}) scale(${k})" fill="${col}" d="M0-5L1.3-1.3 5 0 1.3 1.3 0 5-1.3 1.3-5 0-1.3-1.3z"/>`;
+  const BIG = {
+    moon : `<svg class="bi" viewBox="0 0 34 34"><path fill="#fff" d="M17.5 5.5a12 12 0 1 0 11.4 15.6 9.6 9.6 0 0 1-11.4-15.6z"/>${STAR(25.5,9.5,.9,'#f2c14e')}${STAR(21,15,.55,'#f2c14e')}</svg>`,
+    flame: `<svg class="bi" viewBox="0 0 24 24"><defs><linearGradient id="slpFl" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff8a3d"/><stop offset="1" stop-color="#f0541e"/></linearGradient></defs><path fill="url(#slpFl)" d="M12 1.5c.9 3.6 5.2 5.9 5.2 10.6a5.2 5.2 0 1 1-10.4 0c0-1.9.8-3.4 1.9-4.5.1 1.5.8 2.3 1.7 2.7C10.2 7.8 10.9 5 12 1.5z"/><path fill="#2b2f66" opacity=".55" d="M12 14.2c1 .9 1.6 1.7 1.6 2.6a1.6 1.6 0 1 1-3.2 0c0-.9.6-1.7 1.6-2.6z"/></svg>`,
+    scale: `<svg class="bi" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="4"/><path d="M8 10a4 4 0 0 1 8 0M12 10l1.5-2"/></svg>`
+  };
+  // ── Today: metric card (sleep / calories) ─────────────────
+  function metricCard(M){
+    const g = goal(M), map = data(M.key), today = todayStr();
+    const days = lastN(7), vals = days.map(x=>map[x.ds]||0);
+    const logged = vals.filter(v=>v>0), total = logged.reduce((a,b)=>a+b,0);
+    const avg = logged.length ? total/logged.length : 0;
+    const met = vals.filter(v=>v>=g && v>0).length, pct = Math.round(met/7*100);
+    return `
+    <div class="slp-card">
+      <div class="slp-card-top">${HEART}
+        <div class="slp-titles">
+          <div class="slp-title">${M.title(g)}</div>
+          <div class="slp-sub">${T('Последние 7 дней','Last 7 days')}</div>
+          <div class="slp-prog">${T(`Прогресс за неделю: ${met} из 7 целей (${pct}%)`,`Weekly progress: ${met} of 7 goals completed (${pct}%)`)}</div>
+        </div>
+        <button class="slp-dots" data-act="goal" data-m="${M.key}" aria-label="goal"><svg width="26" height="26" viewBox="0 0 26 26" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="5" cy="13" r="2.4"/><circle cx="13" cy="13" r="2.4"/><circle cx="21" cy="13" r="2.4"/></svg></button>
+      </div>
+      <div class="slp-days">
+        ${days.map((x,i)=>{
+          const v=vals[i], isSel=x.ds===sel, fut=x.ds>today;
+          return `<button class="slp-day${isSel?' sel':''}${fut?' fut':''}" data-act="day" data-m="${M.key}" data-ds="${x.ds}">
+            <span class="slp-dow">${dowName(x.d)}</span>
+            <span class="slp-ring${v?'':' empty'}${isSel?' sel':''}">${disc(v,g,isSel)}${M.ico}</span>
+            <span class="slp-dur">${v?M.fmt(v):'—'}</span></button>`;
+        }).join('')}
+      </div>
+      <div class="slp-stats">
+        <div class="slp-stat"><div class="slp-big">${M.big(total)}</div><div class="slp-lbl">${M.totLbl()}</div></div>
+        <div class="slp-stat"><div class="slp-big">${M.big(avg)}</div><div class="slp-lbl">${M.avgLbl()}</div></div>
+        <div class="slp-bigring">${segRing(vals.map(v=>v>=g&&v>0))}${M.key==='kcal'?BIG.flame:BIG.moon}</div>
+      </div>
+    </div>`;
+  }
+
+  function weeklyCard(M){
+    const g = goal(M), map = data(M.key), today = todayStr();
+    const now = new Date();
+    const monday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - ((now.getDay()+6)%7));
+    let rows = '';
+    for(let w=0; w<6; w++){
+      const start = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() - 7*w);
+      let tot=0, cnt=0, met=0, past=0;
+      for(let i=0;i<7;i++){
+        const d = new Date(start.getFullYear(), start.getMonth(), start.getDate()+i), ds = localDateStr(d);
+        if(ds<=today) past++;
+        const v = map[ds]||0;
+        if(v>0){ tot+=v; cnt++; if(v>=g) met++; }
+      }
+      const avg = cnt ? tot/cnt : 0;
+      const end = new Date(start.getFullYear(), start.getMonth(), start.getDate()+6);
+      rows += `<div class="slp-wk-row">
+        <div class="slp-wk-range">${start.getDate()} ${monName(start)} – ${end.getDate()} ${monName(end)}<small>${T(`цель: ${met} из ${past}`,`goals: ${met} of ${past}`)}</small></div>
+        <div class="slp-wk-bar"><i class="${avg>=g&&avg>0?'met':''}" style="width:${Math.min(100,avg/g*100).toFixed(0)}%"></i></div>
+        <div class="slp-wk-avg">${avg?M.fmt(avg):'—'}</div></div>`;
+    }
+    return `
+    <div class="slp-card">
+      <div class="slp-card-top">${HEART}
+        <div class="slp-titles">
+          <div class="slp-title">${M.key==='sleep'?T('Средний сон по неделям','Average sleep by week'):T('Средние калории по неделям','Average calories by week')}</div>
+          <div class="slp-sub">${T('Последние 6 недель','Last 6 weeks')}</div>
+        </div>
+      </div>
+      <div style="padding-top:6px">${rows}</div>
+    </div>`;
+  }
+
+  function tabToday(){
+    if(view==='day') return metricCard(METRICS.sleep) + metricCard(METRICS.kcal) +
+      `<div class="slp-hint">${T('Нажми на день, чтобы записать данные','Tap a day to log your data')}</div>`;
+    return weeklyCard(METRICS.sleep) + weeklyCard(METRICS.kcal);
+  }
+
+  // ── Body: weight ──────────────────────────────────────────
+  function tabBody(){
+    const map = data('weight'), today = todayStr(), tg = state.weightGoal || 0;
+    const days = lastN(7), vals = days.map(x=>map[x.ds]||0);
+    const allKeys = Object.keys(map).filter(k=>map[k]>0).sort();
+    const latest = allKeys.length ? map[allKeys[allKeys.length-1]] : 0;
+    const first7 = vals.find(v=>v>0) || 0, last7 = [...vals].reverse().find(v=>v>0) || 0;
+    const delta = (vals.filter(v=>v>0).length>=2) ? last7-first7 : null;
+    const start = allKeys.length ? map[allKeys[0]] : 0;
+    let p = 0, reached = false;
+    if(tg && start && latest && start!==tg){ p = (start-latest)/(start-tg); reached = p>=1; }
+
+    const strip = days.map((x,i)=>{
+      const v=vals[i], isSel=x.ds===sel, fut=x.ds>today;
+      return `<button class="slp-day${isSel?' sel':''}${fut?' fut':''}" data-act="day" data-m="weight" data-ds="${x.ds}">
+        <span class="slp-dow">${dowName(x.d)}</span>
+        <span class="slp-ring${v?'':' empty'}${isSel?' sel':''}">${disc(v,0,isSel)}${ICON.scale}</span>
+        <span class="slp-dur">${v?kg(v):'—'}</span></button>`;
+    }).join('');
+
+    // 30-day line chart
+    const d30 = lastN(30), pts = [];
+    d30.forEach((x,i)=>{ if(map[x.ds]>0) pts.push({i, v:map[x.ds]}); });
+    let chart = `<div class="slp-note">${T('Запиши вес хотя бы за 2 дня — появится график.','Log your weight on at least 2 days to see the chart.')}</div>`;
+    if(pts.length>=2){
+      const all = pts.map(q=>q.v).concat(tg?[tg]:[]);
+      let lo=Math.min(...all), hi=Math.max(...all); if(hi-lo<1){ lo-=.5; hi+=.5; }
+      const X = i => 10 + i*(280/29), Y = v => 80 - (v-lo)/(hi-lo)*70;
+      chart = `<svg class="slp-chart" viewBox="0 0 300 90">
+        ${tg?`<line x1="10" x2="290" y1="${Y(tg)}" y2="${Y(tg)}" stroke="rgba(185,182,255,.7)" stroke-dasharray="4 4"/>`:''}
+        <polyline fill="none" stroke="#eceaff" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" points="${pts.map(q=>X(q.i)+','+Y(q.v)).join(' ')}"/>
+        ${pts.map(q=>`<circle cx="${X(q.i)}" cy="${Y(q.v)}" r="2.6" fill="#eceaff"/>`).join('')}
+      </svg>`;
+    }
+    return `
+    <div class="slp-card">
+      <div class="slp-card-top">${HEART}
+        <div class="slp-titles">
+          <div class="slp-title">${T('Вес тела','Body weight')}</div>
+          <div class="slp-sub">${T('Последние 7 дней','Last 7 days')}</div>
+          <div class="slp-prog">${tg?T(`Цель: ${kg(tg)} кг`,`Goal: ${kg(tg)} kg`):T('Цель можно задать в настройках','Set a goal in Settings')}</div>
+        </div>
+      </div>
+      <div class="slp-days">${strip}</div>
+      <div class="slp-stats">
+        <div class="slp-stat"><div class="slp-big">${latest?kg(latest):'—'}<small>${T('кг','kg')}</small></div><div class="slp-lbl">${T('Последний вес','Latest weight')}</div></div>
+        <div class="slp-stat"><div class="slp-big">${delta===null?'—':(delta>0?'+':'')+kg(delta)}<small>${T('кг','kg')}</small></div><div class="slp-lbl">${T('За неделю','This week')}</div></div>
+        <div class="slp-bigring">${segRing(vals.map(v=>v>0))}${BIG.scale}</div>
+      </div>
+    </div>
+    <div class="slp-card">
+      <div class="slp-title" style="text-align:center">${T('Динамика за 30 дней','30-day trend')}</div>
+      ${chart}
+    </div>
+    <div class="slp-hint">${T('Нажми на день, чтобы записать вес','Tap a day to log your weight')}</div>`;
+  }
+
+  // ── Challenge: streaks ────────────────────────────────────
+  function streaks(pred, keys){
+    const t = new Date(); let d = new Date(t.getFullYear(),t.getMonth(),t.getDate()), cur = 0;
+    if(!pred(localDateStr(d))) d.setDate(d.getDate()-1);          // an unlogged today doesn't break the streak
+    while(pred(localDateStr(d)) && cur<4000){ cur++; d.setDate(d.getDate()-1); }
+    let best = 0;
+    if(keys.length){
+      const s = dateOf(keys.slice().sort()[0]); let run = 0;
+      for(let c=new Date(s); localDateStr(c)<=localDateStr(t); c.setDate(c.getDate()+1)){
+        if(pred(localDateStr(c))){ run++; if(run>best) best=run; } else run = 0;
+      }
+    }
+    return { cur, best };
+  }
+  function tabChallenge(){
+    const sm = data('sleep'), km = data('kcal'), sg = goal(METRICS.sleep), kg_ = goal(METRICS.kcal);
+    const S = streaks(ds => (sm[ds]||0)>=sg && sm[ds]>0, Object.keys(sm));
+    const K = streaks(ds => (km[ds]||0)>=kg_ && km[ds]>0, Object.keys(km));
+    const L = streaks(ds => (sm[ds]||0)>0, Object.keys(sm));
+    const met7 = lastN(7).filter(x=>(sm[x.ds]||0)>=sg && sm[x.ds]>0).length;
+    const list = [
+      { ico:'🌙', t:T('7 ночей подряд с целью сна','7 nights in a row hitting your sleep goal'), v:S.cur, tg:7 },
+      { ico:'🌌', t:T('30 ночей подряд с целью сна','30 nights in a row hitting your sleep goal'), v:S.cur, tg:30 },
+      { ico:'🔥', t:T('7 дней подряд с целью по калориям','7 days in a row hitting your calorie goal'), v:K.cur, tg:7 },
+      { ico:'⚡', t:T('30 дней подряд с целью по калориям','30 days in a row hitting your calorie goal'), v:K.cur, tg:30 },
+      { ico:'📝', t:T('Записывай сон 14 дней подряд','Log your sleep 14 days in a row'), v:L.cur, tg:14 },
+      { ico:'🏅', t:T('Идеальная неделя: 7 из 7 целей сна','Perfect week: 7 of 7 sleep goals'), v:met7, tg:7 }
+    ];
+    return `
+    <div class="slp-card">
+      <div class="slp-stats">
+        <div class="slp-stat"><div class="slp-big">${S.cur}<small>${T('дн.','d')}</small></div><div class="slp-lbl">${T('Серия сна сейчас','Current sleep streak')}</div></div>
+        <div class="slp-stat"><div class="slp-big">${Math.max(S.best,K.best)}<small>${T('дн.','d')}</small></div><div class="slp-lbl">${T('Лучшая серия','Best streak')}</div></div>
+      </div>
+    </div>
+    <div class="slp-card">
+      ${list.map(c=>{
+        const done = c.v>=c.tg, p = Math.min(100, c.v/c.tg*100);
+        return `<div class="slp-ch-row${done?' done':''}"><div class="slp-ch-ico">${c.ico}</div>
+          <div><div class="slp-ch-t">${c.t}</div><div class="slp-wk-bar"><i class="${done?'met':''}" style="width:${p.toFixed(0)}%"></i></div></div>
+          <div class="slp-ch-v">${done?'✓':Math.min(c.v,c.tg)+'/'+c.tg}</div></div>`;
+      }).join('')}
+    </div>`;
+  }
+
+  // ── Insights ──────────────────────────────────────────────
+  function habitsDone(ds){
+    return state.tasks.filter(t=>{ try{ return getDayMap(t)[ds]==='done'; }catch(e){ return false; } }).length;
+  }
+  function tabInsights(){
+    const sm = data('sleep'), km = data('kcal'), sg = goal(METRICS.sleep), kg_ = goal(METRICS.kcal);
+    const d30 = lastN(30);
+    const sv = d30.map(x=>sm[x.ds]||0), logged = sv.filter(v=>v>0);
+    const avg = logged.length ? logged.reduce((a,b)=>a+b,0)/logged.length : 0;
+    const metN = logged.filter(v=>v>=sg).length;
+    const best = logged.length ? Math.max(...logged) : 0, worst = logged.length ? Math.min(...logged) : 0;
+    const debt = lastN(7).reduce((a,x)=>{ const v=sm[x.ds]||0; return a + (v>0 ? Math.max(0, sg-v) : 0); },0);
+
+    // bars
+    const mx = Math.max(sg*1.4, ...sv, 1);
+    const bars = sv.map((v,i)=>{ const h = v/mx*70; return v>0 ? `<rect x="${i*10+1}" y="${(80-h).toFixed(1)}" width="8" height="${h.toFixed(1)}" rx="2.5" fill="${v>=sg?'#b9b6ff':'#eceaff'}" opacity="${v>=sg?1:.75}"/>` : `<rect x="${i*10+1}" y="77" width="8" height="3" rx="1.5" fill="rgba(255,255,255,.12)"/>`; }).join('');
+    const gy = 80 - sg/mx*70;
+    const chart = `<svg class="slp-chart" viewBox="0 0 300 84"><line x1="0" x2="300" y1="${gy.toFixed(1)}" y2="${gy.toFixed(1)}" stroke="rgba(255,255,255,.35)" stroke-dasharray="3 4"/>${bars}</svg>`;
+
+    // sleep ↔ habits
+    const good=[], low=[];
+    Object.keys(sm).forEach(ds=>{ const v=sm[ds]; if(!(v>0)) return; (v>=sg?good:low).push(habitsDone(ds)); });
+    const av = a => a.reduce((x,y)=>x+y,0)/a.length;
+    let corr;
+    if(good.length>=2 && low.length>=2){
+      const g1=av(good), l1=av(low), r1=Math.round(g1*10)/10, r2=Math.round(l1*10)/10;
+      const diff = g1-l1;
+      corr = T(`В дни, когда сон по цели, ты выполняешь в среднем <b>${r1}</b> привычек, в остальные — <b>${r2}</b>.`,
+               `On days you hit your sleep goal you complete <b>${r1}</b> habits on average, otherwise <b>${r2}</b>.`) +
+             ' ' + (Math.abs(diff)<.3 ? T('Заметной связи пока нет.','No clear link yet.') :
+                    diff>0 ? T('Сон помогает держать привычки.','Sleep seems to help your habits.') : T('Связь обратная — стоит присмотреться.','The link is the opposite — worth a look.'));
+    } else {
+      corr = T('Нужно минимум по 2 дня с выполненной и невыполненной целью сна, чтобы сравнить с привычками.',
+               'Log at least 2 days with the sleep goal met and 2 without it to compare with your habits.');
+    }
+    const kl = d30.map(x=>km[x.ds]||0).filter(v=>v>0);
+    const kAvg = kl.length ? kl.reduce((a,b)=>a+b,0)/kl.length : 0;
+
+    return `
+    <div class="slp-card">
+      <div class="slp-title" style="text-align:center">${T('Сон за 30 дней','Sleep over 30 days')}</div>
+      ${chart}
+      <div class="slp-stats" style="margin-top:14px">
+        <div class="slp-stat"><div class="slp-big">${METRICS.sleep.big(avg)}</div><div class="slp-lbl">${T('В среднем','Average')}</div></div>
+        <div class="slp-stat"><div class="slp-big">${metN}<small>/${logged.length}</small></div><div class="slp-lbl">${T('Ночей с целью','Goal nights')}</div></div>
+      </div>
+      <div class="slp-note">${T('Лучшая ночь','Best night')}: <b>${METRICS.sleep.fmt(best)}</b> · ${T('самая короткая','shortest')}: <b>${METRICS.sleep.fmt(worst)}</b><br>
+        ${T('Недосып за 7 дней','Sleep debt, last 7 days')}: <b>${debt?METRICS.sleep.fmt(debt):T('нет','none')}</b></div>
+    </div>
+    <div class="slp-card">
+      <div class="slp-title" style="text-align:center">${T('Сон и привычки','Sleep & habits')}</div>
+      <div class="slp-note">${corr}</div>
+    </div>
+    <div class="slp-card">
+      <div class="slp-title" style="text-align:center">${T('Калории за 30 дней','Calories over 30 days')}</div>
+      <div class="slp-stats" style="margin-top:14px">
+        <div class="slp-stat"><div class="slp-big">${METRICS.kcal.big(kAvg)}</div><div class="slp-lbl">${T('В среднем','Average')}</div></div>
+        <div class="slp-stat"><div class="slp-big">${kl.filter(v=>v>=kg_).length}<small>/${kl.length}</small></div><div class="slp-lbl">${T('Дней с целью','Goal days')}</div></div>
+      </div>
+    </div>`;
+  }
+
+  // ── Settings ──────────────────────────────────────────────
+  let resetArmed = false, resetTimer = null;
+  function tabSettings(){
+    const tg = state.weightGoal;
+    return `
+    <div class="slp-card">
+      <button class="slp-set-row" data-act="goal" data-m="sleep">${T('Цель сна','Sleep goal')}<span>${METRICS.sleep.fmt(goal(METRICS.sleep))}</span></button>
+      <button class="slp-set-row" data-act="goal" data-m="kcal">${T('Цель по калориям','Calorie goal')}<span>${num(goal(METRICS.kcal))} ${T('ккал','kcal')}</span></button>
+      <button class="slp-set-row" data-act="goal" data-m="weight">${T('Целевой вес','Target weight')}<span>${tg?kg(tg)+' '+T('кг','kg'):T('не задан','not set')}</span></button>
+    </div>
+    <div class="slp-card">
+      <button class="slp-set-row" data-act="scales">${T('Масштаб приложений','App scale')}<span>${T('все приложения','all apps')} ›</span></button>
+    </div>
+    <div class="slp-card">
+      <button class="slp-set-row danger" data-act="reset">${resetArmed?T('Нажми ещё раз, чтобы удалить','Tap again to delete'):T('Удалить данные сна, калорий и веса','Delete sleep, calorie & weight data')}</button>
+    </div>
+    <div class="slp-hint">${T('Привычки и остальные данные приложения не затрагиваются','Your habits and the rest of the app are not affected')}</div>`;
+  }
+
+  // ── render ────────────────────────────────────────────────
+  function titleOf(){
+    return { today:'', body:T('Тело','Body'), challenge:T('Челлендж','Challenge'), insights:T('Аналитика','Insights'), settings:T('Настройки','Settings') }[tab];
+  }
+  function render(){
+    if(!sel) sel = todayStr();
+    const back = `<button class="slp-back" data-act="back" aria-label="back"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button>`;
+    const mid = tab==='today'
+      ? `<div class="slp-seg"><button data-act="view" data-v="day" class="${view==='day'?'on':''}">${T('ДЕНЬ','DAY')}</button><button data-act="view" data-v="week" class="${view==='week'?'on':''}">${T('НЕДЕЛЯ','WEEKLY')}</button></div>`
+      : `<div class="slp-ttl">${titleOf()}</div>`;
+    const body = { today:tabToday, body:tabBody, challenge:tabChallenge, insights:tabInsights, settings:tabSettings }[tab]();
+    wrap.innerHTML = `<div class="slp-head">${back}${mid}</div>${body}`;
+
+    const labels = { today:T('Сегодня','Today'), body:T('Тело','Body'), challenge:T('Челлендж','Challenge'), insights:T('Аналитика','Insights'), settings:T('Настройки','Settings') };
+    dock.innerHTML = Object.keys(labels).map(k=>`<button data-tab="${k}" class="${tab===k?'on':''}">${DOCK_ICONS[k]}<span>${labels[k]}</span></button>`).join('');
+  }
+
+  // ── bottom sheet ──────────────────────────────────────────
+  function openSheet(o){
+    sheet.innerHTML = `<h3>${o.title}</h3><p>${o.sub}</p>
+      <div class="slp-inputs">${o.fields.map(f=>`<label><input data-f="${f.id}" type="number" inputmode="${f.dec?'decimal':'numeric'}" ${f.dec?'step="0.1"':''} min="0" max="${f.max}" placeholder="0" value="${f.value||''}">${f.label}</label>`).join('')}</div>
+      <div class="slp-btns">${o.onClear?`<button data-s="clear">${T('Очистить','Clear')}</button>`:`<button data-s="cancel">${T('Отмена','Cancel')}</button>`}<button class="pri" data-s="save">${T('Сохранить','Save')}</button></div>`;
+    sheetBg.classList.add('open');
+    const read = id => { const v = parseFloat(String(sheet.querySelector(`[data-f="${id}"]`).value).replace(',','.')); return isFinite(v) && v>0 ? v : 0; };
+    sheet.querySelector('[data-s="save"]').addEventListener('click', ()=>{ o.onSave(read); saveState(); closeSheet(); render(); });
+    sheet.querySelector('[data-s="clear"]')?.addEventListener('click', ()=>{ o.onClear(); saveState(); closeSheet(); render(); });
+    sheet.querySelector('[data-s="cancel"]')?.addEventListener('click', closeSheet);
+  }
+  function closeSheet(){ sheetBg.classList.remove('open'); }
+  sheetBg.addEventListener('click', e=>{ if(e.target===sheetBg) closeSheet(); });
+
+  const setVal = (key, ds, v) => { if(v>0) data(key)[ds] = v; else delete data(key)[ds]; };
+  const hm = (cur) => cur ? [Math.floor(Math.round(cur)/60), Math.round(cur)%60] : ['',''];
+
+  function daySheet(key, ds){
+    const d = dateOf(ds), sub = `${dowName(d)}, ${d.getDate()} ${monName(d)}`, cur = data(key)[ds]||0;
+    if(key==='sleep'){
+      const [h,m] = hm(cur);
+      openSheet({ title:T('Сколько ты спал(а)?','How long did you sleep?'), sub,
+        fields:[{id:'h',label:T('часы','hours'),max:24,value:h},{id:'m',label:T('минуты','minutes'),max:59,value:m}],
+        onSave:r=>setVal('sleep',ds,Math.min(1440, Math.floor(r('h'))*60 + Math.min(59,Math.floor(r('m'))))),
+        onClear:()=>setVal('sleep',ds,0) });
+    } else if(key==='kcal'){
+      openSheet({ title:T('Сколько калорий сожжено?','Calories burned?'), sub,
+        fields:[{id:'k',label:T('ккал','kcal'),max:20000,value:cur?Math.round(cur):''}],
+        onSave:r=>setVal('kcal',ds,Math.min(20000,Math.round(r('k')))), onClear:()=>setVal('kcal',ds,0) });
+    } else {
+      openSheet({ title:T('Твой вес','Your weight'), sub,
+        fields:[{id:'w',label:T('кг','kg'),max:400,dec:true,value:cur?kg(cur).replace(',','.'):''}],
+        onSave:r=>setVal('weight',ds,Math.min(400,Math.round(r('w')*10)/10)), onClear:()=>setVal('weight',ds,0) });
+    }
+  }
+  function goalSheet(key){
+    if(key==='sleep'){
+      const [h,m] = hm(goal(METRICS.sleep));
+      openSheet({ title:T('Цель сна','Sleep goal'), sub:T('Сколько хочешь спать в сутки','How much you aim to sleep per day'),
+        fields:[{id:'h',label:T('часы','hours'),max:24,value:h},{id:'m',label:T('минуты','minutes'),max:59,value:m}],
+        onSave:r=>{ const t = Math.floor(r('h'))*60 + Math.min(59,Math.floor(r('m'))); if(t>0) state.sleepGoal = Math.min(1440,t); } });
+    } else if(key==='kcal'){
+      openSheet({ title:T('Цель по калориям','Calorie goal'), sub:T('Сколько ккал сжигать в день','Kcal to burn per day'),
+        fields:[{id:'k',label:T('ккал','kcal'),max:20000,value:goal(METRICS.kcal)}],
+        onSave:r=>{ const t = Math.round(r('k')); if(t>0) state.kcalGoal = t; } });
+    } else {
+      openSheet({ title:T('Целевой вес','Target weight'), sub:T('Оставь пустым, чтобы убрать цель','Leave empty to remove the goal'),
+        fields:[{id:'w',label:T('кг','kg'),max:400,dec:true,value:state.weightGoal?kg(state.weightGoal).replace(',','.'):''}],
+        onSave:r=>{ const t = Math.round(r('w')*10)/10; if(t>0) state.weightGoal = t; else delete state.weightGoal; } });
+    }
+  }
+
+  // ── events (delegated) ────────────────────────────────────
+  wrap.addEventListener('click', e=>{
+    const t = e.target.closest('[data-act]'); if(!t) return;
+    const a = t.dataset.act;
+    if(a==='back') closeSleep();
+    else if(a==='view'){ view = t.dataset.v; render(); }
+    else if(a==='day'){ sel = t.dataset.ds; render(); daySheet(t.dataset.m, sel); }
+    else if(a==='goal') goalSheet(t.dataset.m);
+    else if(a==='scales'){ if(window.openAppScales) window.openAppScales(); }
+    else if(a==='reset'){
+      if(!resetArmed){
+        resetArmed = true; clearTimeout(resetTimer); resetTimer = setTimeout(()=>{ resetArmed=false; if(tab==='settings') render(); }, 4000);
+        render();
+      } else {
+        resetArmed = false; clearTimeout(resetTimer);
+        ['sleep','kcal','weight','sleepGoal','kcalGoal','weightGoal'].forEach(k=>delete state[k]);
+        saveState(); render();
+      }
+    }
+  });
+  dock.addEventListener('click', e=>{
+    const b = e.target.closest('[data-tab]'); if(!b) return;
+    tab = b.dataset.tab; resetArmed = false; render(); screen.scrollTop = 0;
+  });
+
+  function openSleep(){
+    tab = 'today'; view = 'day'; sel = todayStr(); resetArmed = false;
+    render(); screen.scrollTop = 0;
+    screen.classList.add('open'); dock.classList.add('open');
+    screen.setAttribute('aria-hidden','false');
+  }
+  function closeSleep(){
+    closeSheet();
+    screen.classList.remove('open'); dock.classList.remove('open');
+    screen.setAttribute('aria-hidden','true');
+    document.getElementById('dockHome')?.click();     // back to the regular habit tracker
+  }
+  window.openSleepTracker = openSleep;
+})();
+</script>
+
+
+<!-- ════════════ PER-APP INTERFACE SCALE LIST ════════════ -->
+<style>
+#appScaleBg{ position:fixed; inset:0; z-index:3200; background:rgba(0,0,0,.6); display:flex; align-items:flex-end; justify-content:center; opacity:0; visibility:hidden; transition:opacity .22s, visibility .22s; }
+#appScaleBg.open{ opacity:1; visibility:visible; }
+.asc-sheet{
+  width:100%; max-width:560px; max-height:86vh; overflow-y:auto; padding:20px 18px calc(env(safe-area-inset-bottom,0px) + 22px);
+  border-radius:38px 38px 0 0; background:linear-gradient(170deg,#2a211d,#14100e);
+  border:1px solid rgba(255,255,255,.14); transform:translateY(30px); transition:transform .25s ease; color:#f3e6d6;
+}
+#appScaleBg.open .asc-sheet{ transform:none; }
+.asc-sheet h3{ margin:0 0 4px; font-size:17px; font-weight:600; text-align:center; }
+.asc-sheet > p{ margin:0 0 14px; font-size:12px; text-align:center; color:rgba(243,230,214,.55); }
+.asc-row{ padding:16px 18px 14px; margin-bottom:12px; border-radius:30px; background:rgba(255,255,255,.06); border:1px solid rgba(255,255,255,.11); }
+.asc-top{ display:flex; align-items:center; gap:10px; margin-bottom:12px; }
+.asc-ico{ font-size:22px; width:30px; text-align:center; }
+.asc-name{ flex:1; font-size:14px; font-weight:600; }
+.asc-val{ font-size:15px; font-weight:700; min-width:48px; text-align:right; }
+.asc-range{ width:100%; height:4px; -webkit-appearance:none; appearance:none; border-radius:999px; outline:none; cursor:pointer;
+  background:linear-gradient(90deg, rgba(243,230,214,.55), rgba(243,230,214,.12)); }
+.asc-range::-webkit-slider-thumb{ -webkit-appearance:none; width:22px; height:22px; border-radius:50%; background:#f3e6d6; border:2px solid #14100e; box-shadow:0 2px 8px rgba(0,0,0,.5); }
+.asc-range::-moz-range-thumb{ width:22px; height:22px; border-radius:50%; background:#f3e6d6; border:2px solid #14100e; }
+.asc-btns{ display:flex; gap:10px; margin-top:6px; }
+.asc-btns button{ flex:1; height:50px; border-radius:25px; border:1px solid rgba(255,255,255,.16); background:rgba(255,255,255,.07); color:#f3e6d6; font-size:14px; font-weight:600; cursor:pointer; font-family:inherit; }
+.asc-btns button.pri{ background:#f3e6d6; color:#14100e; border-color:#f3e6d6; }
+.asc-open-btn{ width:100%; margin-top:8px; height:44px; border-radius:22px; border:1px solid rgba(243,230,214,.3); background:rgba(243,230,214,.08); color:var(--text-primary,#f3e6d6); font-family:inherit; font-size:13px; font-weight:600; cursor:pointer; }
+</style>
+<div id="appScaleBg"><div class="asc-sheet" id="appScaleSheet"></div></div>
+
+<script>
+(function(){
+  const RU = () => uiSettings.lang === 'ru';
+  const T  = (ru,en) => RU() ? ru : en;
+  const KEY = 'blAppScales';
+  const sc = { hub:1, sleep:1 };
+  try{ const o = JSON.parse(localStorage.getItem(KEY)||'{}'); ['hub','sleep'].forEach(k=>{ if(o[k]>=0.7 && o[k]<=1) sc[k]=o[k]; }); }catch(e){}
+  const save = () => { try{ localStorage.setItem(KEY, JSON.stringify(sc)); }catch(e){} };
+
+  function applyHub(v){ const el = document.getElementById('hubScreen'); if(el) el.style.zoom = v; }
+  function applySleep(v){
+    const w = document.getElementById('slpWrap'); if(w) w.style.zoom = v;
+    document.getElementById('slpDock')?.style.setProperty('--slp-s', v);
+  }
+  applyHub(sc.hub); applySleep(sc.sleep);
+
+  const APPS = [
+    { k:'habits', ico:'✅', ru:'Трекер привычек', en:'Habit tracker',
+      get:() => interfaceScale, set:v => { applyInterfaceScale(v); saveInterfaceScale(); } },
+    { k:'hub',    ico:'🧩', ru:'Хаб',             en:'Hub',
+      get:() => sc.hub,   set:v => { sc.hub = v;   applyHub(v);   save(); } },
+    { k:'sleep',  ico:'😴', ru:'Трекер сна',      en:'Sleep tracker',
+      get:() => sc.sleep, set:v => { sc.sleep = v; applySleep(v); save(); } }
+  ];
+
+  const bg = document.getElementById('appScaleBg');
+  const sh = document.getElementById('appScaleSheet');
+  const pct = v => Math.round(v*100) + '%';
+
+  function render(){
+    sh.innerHTML = `<h3>${T('Масштаб приложений','App scale')}</h3>
+      <p>${T('У каждого приложения свой масштаб','Each app has its own scale')}</p>
+      ${APPS.map(a=>`<div class="asc-row">
+        <div class="asc-top"><span class="asc-ico">${a.ico}</span><span class="asc-name">${T(a.ru,a.en)}</span><span class="asc-val" id="ascV_${a.k}">${pct(a.get())}</span></div>
+        <input class="asc-range" type="range" min="0.7" max="1" step="0.05" value="${a.get()}" data-k="${a.k}">
+      </div>`).join('')}
+      <div class="asc-btns"><button id="ascReset">${T('Сбросить всё','Reset all')}</button><button class="pri" id="ascDone">${T('Готово','Done')}</button></div>`;
+    sh.querySelectorAll('.asc-range').forEach(r=>r.addEventListener('input', ()=>{
+      const a = APPS.find(x=>x.k===r.dataset.k), v = parseFloat(r.value);
+      a.set(v); document.getElementById('ascV_'+a.k).textContent = pct(v);
+    }));
+    sh.querySelector('#ascDone').addEventListener('click', close);
+    sh.querySelector('#ascReset').addEventListener('click', ()=>{ APPS.forEach(a=>a.set(1)); render(); });
+  }
+  function open(){ render(); bg.classList.add('open'); }
+  function close(){ bg.classList.remove('open'); refreshBtn(); }
+  bg.addEventListener('click', e=>{ if(e.target===bg) close(); });
+  window.openAppScales = open;
+
+  // Button in the main Settings panel (replaces the old single slider)
+  const btn = document.getElementById('openAppScales');
+  function refreshBtn(){ if(btn) btn.textContent = T('Все приложения','All apps') + '  ›'; }
+  if(btn){ btn.addEventListener('click', open); refreshBtn(); }
+})();
+</script>
+
 </body>
 </html>
